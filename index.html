@@ -762,14 +762,37 @@
 
         // ---------- 編輯視窗 ----------
         let sheet = null;
+        let sheetOrig = null;   // 開編輯視窗時嗰個人嘅名，閂視窗時用嚟同步累積統計
         function openSheet(s) {
             sheet = s;
+            const op = s.type === 'person' ? P(s.id) : null;
+            sheetOrig = op && named(op) ? { id: op.id, name: nameOf(op) } : null;
             const el = document.getElementById('sheet');
             el.classList.remove('hidden');
             el.classList.add('flex');
             renderSheet();
         }
+        // 改名後，將累積統計 (history) 入面嘅舊名轉成新名。只改記錄嘅名牌，分數一個都唔郁。
+        function syncHistoryName() {
+            const o = sheetOrig; sheetOrig = null;
+            if (!o) return;
+            const p = P(o.id);
+            if (!named(p)) return;
+            const nu = nameOf(p);
+            if (nu === o.name) return;
+            const hist = S.history || [];
+            const has = (h, nm) => Object.prototype.hasOwnProperty.call(h.scores, nm);
+            if (!hist.some(h => has(h, o.name))) return;                          // 舊名冇累積記錄
+            if (S.people.some(x => x.id !== p.id && named(x) && nameOf(x) === o.name)) return;   // 舊名仲有另一個人用緊
+            if (hist.some(h => has(h, nu))) {                                      // 新名已有記錄：唔自動合併，免得錯亂
+                alert(`累積統計入面已經有「${nu}」嘅記錄（可能同另一個人同名），所以冇將「${o.name}」嘅累積記錄轉去新名。`);
+                return;
+            }
+            hist.forEach(h => { if (has(h, o.name)) { h.scores[nu] = h.scores[o.name]; delete h.scores[o.name]; } });
+            save();
+        }
         function closeSheet() {
+            syncHistoryName();
             sheet = null;
             draft = null;
             const el = document.getElementById('sheet');
