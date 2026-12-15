@@ -630,10 +630,19 @@
         function updateDraftName(v) {
             if (!draft) return;
             draft.name = v;
+            const dup = nameTaken(v, null);
             const b = document.getElementById('add-confirm');
-            if (b) b.disabled = !v.trim();
+            if (b) b.disabled = !v.trim() || dup;
             const h = document.getElementById('add-hint');
-            if (h && v.trim()) h.classList.remove('text-rose-500');
+            if (h) {
+                if (dup) { h.textContent = `「${v.trim()}」已經有人用，請改另一個名。`; h.classList.add('text-rose-500'); }
+                else { h.textContent = '必須輸入名稱先可以新增，相片可以之後再加。'; if (v.trim()) h.classList.remove('text-rose-500'); }
+            }
+        }
+        // 同名檢查 (唔分大細寫)：exceptId = 唔計呢個人自己
+        function nameTaken(name, exceptId) {
+            const k = (name || '').trim().toLowerCase();
+            return !!k && S.people.some(x => x.id !== exceptId && named(x) && x.name.trim().toLowerCase() === k);
         }
         function confirmAdd() {
             if (!draft) return;
@@ -643,6 +652,7 @@
                 if (h) h.classList.add('text-rose-500');
                 return;
             }
+            if (nameTaken(name, null)) { updateDraftName(draft.name); return; }
             const id = addPerson(name);
             P(id).photo = draft.photo;
             draft = null;
@@ -705,6 +715,9 @@
             const p = P(id);
             if (!p) return;
             p.name = val;
+            const w = document.getElementById('name-warn');
+            if (w) w.textContent = sheetOrig && sheetOrig.id === id && val.trim().toLowerCase() !== sheetOrig.name.toLowerCase() && nameTaken(val, id)
+                ? `「${val.trim()}」已經有人用，閂視窗時會還原做「${sheetOrig.name}」。` : '';
             renderPeople(); renderPure(); renderPaid(); renderTables();
             calculate();
         }
@@ -791,7 +804,17 @@
             hist.forEach(h => { if (has(h, o.name)) { h.scores[nu] = h.scores[o.name]; delete h.scores[o.name]; } });
             save();
         }
+        // 改名唔可以同其他人同名：撞名就還原做開視窗時嗰個名
+        function enforceUniqueName() {
+            const o = sheetOrig, p = o && P(o.id);
+            if (!p || !named(p)) return;
+            const nu = nameOf(p);
+            if (nu.toLowerCase() === o.name.toLowerCase() || !nameTaken(nu, p.id)) return;
+            updatePersonName(p.id, o.name);
+            alert(`「${nu}」已經有人用，唔可以同名，已還原做「${o.name}」。`);
+        }
         function closeSheet() {
+            enforceUniqueName();
             syncHistoryName();
             sheet = null;
             draft = null;
@@ -823,6 +846,7 @@
                         </button>
                         <div class="flex-1 min-w-0">
                             <input id="sheet-name" type="text" value="${esc(p.name)}" placeholder="名稱" class="w-full px-3 py-2 border rounded-xl" oninput="updatePersonName('${p.id}', this.value)">
+                            <p id="name-warn" class="text-xs text-rose-500 mt-1.5"></p>
                             <p class="text-xs text-slate-500 mt-1.5">${esc(locationOf(p))}</p>
                         </div>
                     </div>
