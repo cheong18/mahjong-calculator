@@ -57,6 +57,12 @@
         .sign-btn:active { background: #e2dcc6; }
         .ch-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; }
         .ch-stat { background: #f4f0e2; border: 1px solid #e6e0cb; border-radius: 12px; padding: 8px 4px; text-align: center; }
+        .st-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; background: #efebdc; padding: 4px; border-radius: 14px; margin-bottom: 12px; }
+        .st-tabs button { padding: 9px 4px; border-radius: 11px; font-size: 14px; font-weight: 600; color: #5f5e4e; }
+        .st-tabs button.on { background: #fffefa; color: #0f4c3a; box-shadow: 0 1px 4px rgba(15,76,58,.18); }
+        .al-legend { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+        .al-chip { display: inline-flex; align-items: center; gap: 5px; background: #f4f0e2; border: 1px solid #e6e0cb; border-radius: 999px; padding: 3px 10px 3px 8px; font-size: 12px; color: #37382d; }
+        .al-chip i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
         .ch-stat small { display: block; font-size: 11px; color: #5f5e4e; } .ch-stat b { font-size: 17px; }
         .ch-pos { color: #15803d; } .ch-neg { color: #b3261e; }
         #daily-bars svg { display: block; width: 100%; height: auto; } #line-chart svg { display: block; }
@@ -278,6 +284,15 @@
             </div>
             <div id="stats-body"></div>
         </div>
+    </div>
+
+    <!-- 全部人累積統計：全螢幕 -->
+    <div id="stats-full" style="display:none;position:fixed;inset:0;z-index:70;background:#fffefa;flex-direction:column;padding:max(10px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left))">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+            <h3 style="font-weight:600;font-size:16px;color:#25261e">👥 全部人累積統計</h3>
+            <button onclick="closeAllFull()" style="font-size:22px;color:#8a8774;padding:0 8px">✕</button>
+        </div>
+        <div id="full-wrap" style="flex:1;min-height:0;overflow:hidden"></div>
     </div>
 
     <!-- 編輯人員 / 組別視窗 -->
@@ -1231,8 +1246,13 @@
                 body.innerHTML = '<p class="text-sm text-slate-500 text-center py-6">未有已儲存嘅記錄。<br>喺結算報告撳「💾 儲存今日積分」後，就會有累積統計。</p>';
                 return;
             }
+            if (statsTab === 'all') {
+                body.innerHTML = statsTabsHtml() + '<div id="all-wrap"></div>';
+                drawAll(document.getElementById('all-wrap'), false);
+                return;
+            }
             const cur = names.includes(keep) ? keep : names[0];
-            body.innerHTML = `<select id="stats-who" class="w-full px-3 py-2.5 border rounded-xl text-base" onchange="renderStats(this.value)">${names.map(n => `<option ${n === cur ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
+            body.innerHTML = statsTabsHtml() + `<select id="stats-who" class="w-full px-3 py-2.5 border rounded-xl text-base" onchange="renderStats(this.value)">${names.map(n => `<option ${n === cur ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
                 <div id="line-stats" class="ch-stats"></div><div id="line-chart"></div>`;
             drawLine(cur);
         }
@@ -1278,6 +1298,92 @@
                  ${PW > avail ? '<p style="text-align:center;font-size:11px;color:#8a8774;margin-top:4px">← 左右滑動睇每日走勢 →</p>' : ''}`;
             const sc = document.getElementById('line-scroll'); if (sc) sc.scrollLeft = sc.scrollWidth;   // 預設行到最新一日
         }
+
+        // ---------- 全部人累積統計 (只讀取 S.people / S.history，唔會改動任何資料) ----------
+        let statsTab = 'one';
+        function statsTabsHtml() {
+            return `<div class="st-tabs"><button class="${statsTab === 'one' ? 'on' : ''}" onclick="setStatsTab('one')">👤 個人</button><button class="${statsTab === 'all' ? 'on' : ''}" onclick="setStatsTab('all')">👥 全部人</button></div>`;
+        }
+        function setStatsTab(t) {
+            statsTab = t;
+            const sel = document.getElementById('stats-who');
+            renderStats(sel ? sel.value : undefined);
+        }
+        const LINE_COLORS = ['#1f7a54', '#c0392b', '#2563eb', '#d97706', '#7c3aed', '#0891b2', '#db2777', '#65a30d', '#92400e', '#475569', '#0d9488', '#b45309'];
+        function drawAll(host, full) {
+            const hist = S.history || [], n = hist.length;
+            const has = (h, nm) => Object.prototype.hasOwnProperty.call(h.scores, nm);
+            const seen = new Set();
+            const people = S.people.filter(p => {
+                if (!named(p)) return false;
+                const nm = nameOf(p);
+                if (seen.has(nm) || !hist.some(h => has(h, nm))) return false;
+                seen.add(nm); return true;
+            });
+            if (!people.length) {
+                host.innerHTML = '<p class="text-sm text-slate-500 text-center py-6">人數設定入面嘅人，未有已儲存嘅記錄。</p>';
+                return;
+            }
+            // 每個人由自己第一次有記錄嗰日開始劃線；之後冇出現嘅日子當 0 (同個人圖表一樣)
+            const series = people.map((p, k) => {
+                const nm = nameOf(p), s0 = hist.findIndex(h => has(h, nm));
+                let acc = 0; const pts = [];
+                for (let i = s0; i < n; i++) { acc = Math.round((acc + (hist[i].scores[nm] || 0)) * 100) / 100; pts.push({ i: i, v: acc }); }
+                return { p: p, nm: nm, color: LINE_COLORS[k % LINE_COLORS.length], pts: pts, total: acc };
+            });
+            const r = 13, L = 44, R = 46, T = 22, B = 34;
+            const W = full ? window.innerWidth - 28 : host.clientWidth;
+            const H = Math.max(full ? window.innerHeight - 96 : 300, series.length * 30 + T + B + 10, 200);
+            const avail = Math.max(W - L, 240);
+            const PW = Math.max(avail, n * 64 + R);
+            const vals = series.flatMap(s => s.pts.map(q => q.v));
+            const lo = Math.min(0, ...vals), hi = Math.max(0, ...vals);
+            const pad = (hi - lo) * 0.12 || 10, y0 = lo - pad, y1 = hi + pad;
+            const X = i => n === 1 ? (PW - R) / 2 : 30 + (PW - R - 30) * i / (n - 1), Y = v => T + (H - T - B) * (y1 - v) / (y1 - y0);
+            const raw = (y1 - y0) / 5, mag = Math.pow(10, Math.floor(Math.log10(raw))), step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(m => m >= raw);
+            let g = '', ylab = '', lab = '';
+            for (let v = Math.ceil(y0 / step) * step; v <= y1; v += step) {
+                const vv = Math.round(v * 100) / 100;
+                g += `<line x1="0" x2="${PW}" y1="${Y(vv)}" y2="${Y(vv)}" stroke="${vv === 0 ? '#8a8774' : '#e6e0cb'}" stroke-width="${vv === 0 ? 1.4 : 1}" ${vv === 0 ? 'stroke-dasharray="4 3"' : ''}/>`;
+                ylab += `<text x="${L - 6}" y="${Y(vv) + 4}" text-anchor="end" font-size="11" fill="#8a8774">${vv}</text>`;
+            }
+            hist.forEach((h, i) => { lab += `<text x="${X(i)}" y="${H - 12}" text-anchor="middle" font-size="11" fill="#5f5e4e">${h.date.slice(5).replace('-', '/')}</text>`; });
+            // 線尾頭像：由上到下排，撞位就推開
+            const ends = series.map(s => ({ s: s, ty: Y(s.pts[s.pts.length - 1].v) })).sort((a, b) => a.ty - b.ty);
+            let prev = -1e9; ends.forEach(e => { e.y = Math.max(e.ty, prev + 30); prev = e.y; });
+            let nxt = 1e9; for (let i = ends.length - 1; i >= 0; i--) { ends[i].y = Math.min(ends[i].y, nxt - 30, H - B - 10); nxt = ends[i].y; }
+            const tag = full ? 'f' : 'n';
+            let lines = '', avs = '';
+            series.forEach(s => {
+                const d = s.pts.map((q, j) => (j ? 'L' : 'M') + X(q.i).toFixed(1) + ' ' + Y(q.v).toFixed(1)).join(' ');
+                lines += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>`;
+                s.pts.forEach((q, j) => { lines += `<circle cx="${X(q.i)}" cy="${Y(q.v)}" r="${j === 0 ? 4.5 : 2.8}" fill="${j === 0 ? s.color : '#fffefa'}" stroke="${s.color}" stroke-width="1.8"/>`; });
+            });
+            ends.forEach((e, k) => {
+                const s = e.s, lx = X(s.pts[s.pts.length - 1].i), cx = lx + 22, cy = e.y, id = 'cp' + tag + k;
+                avs += `<line x1="${lx}" y1="${e.ty}" x2="${cx - r}" y2="${cy}" stroke="${s.color}" stroke-width="1.6"/>`;
+                if (s.p.photo) avs += `<clipPath id="${id}"><circle cx="${cx}" cy="${cy}" r="${r}"/></clipPath><image href="${s.p.photo}" x="${cx - r}" y="${cy - r}" width="${2 * r}" height="${2 * r}" preserveAspectRatio="xMidYMid slice" clip-path="url(#${id})"/>`;
+                else avs += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#fffefa"/><text x="${cx}" y="${cy + 5}" text-anchor="middle" font-size="14" font-weight="700" fill="${s.color}">${esc(Array.from(s.nm.trim())[0] || '?')}</text>`;
+                avs += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${s.color}" stroke-width="2.5"/>`;
+            });
+            const f = v => (v > 0 ? '+' : '') + v;
+            const legend = full ? '' : `<div class="al-legend">${series.slice().sort((a, b) => b.total - a.total).map(s => `<span class="al-chip"><i style="background:${s.color}"></i>${esc(s.nm)} <b class="${s.total > 0 ? 'ch-pos' : s.total < 0 ? 'ch-neg' : ''}">${f(s.total)}</b></span>`).join('')}</div>`;
+            host.innerHTML =
+                (full ? '' : '<button class="ghost-btn" style="margin-bottom:10px" onclick="openAllFull()">⤢ 全螢幕（手機轉橫睇更闊）</button>') +
+                `<div style="display:flex"><svg width="${L}" height="${H}" viewBox="0 0 ${L} ${H}" style="flex:none">${ylab}</svg>
+                 <div id="all-scroll${tag}" style="overflow-x:auto;flex:1;-webkit-overflow-scrolling:touch"><svg width="${PW}" height="${H}" viewBox="0 0 ${PW} ${H}" style="max-width:none">${g}${lines}${lab}${avs}</svg></div></div>
+                 <p style="text-align:center;font-size:11px;color:#8a8774;margin-top:4px">${PW > avail ? '← 左右滑動睇每日走勢 → ・' : ''}每條線由嗰個人第一次有記錄嗰日開始</p>${legend}`;
+            const sc = document.getElementById('all-scroll' + tag); if (sc) sc.scrollLeft = sc.scrollWidth;
+        }
+        function openAllFull() {
+            document.getElementById('stats-full').style.display = 'flex';
+            drawAll(document.getElementById('full-wrap'), true);
+        }
+        function closeAllFull() { document.getElementById('stats-full').style.display = 'none'; }
+        window.addEventListener('resize', () => {
+            if (document.getElementById('stats-full').style.display === 'flex') drawAll(document.getElementById('full-wrap'), true);
+            else if (statsTab === 'all' && !document.getElementById('stats-modal').classList.contains('hidden')) drawAll(document.getElementById('all-wrap'), false);
+        });
 
         // ---------- 計算 (邏輯同原本一樣，只係改用人員 ID) ----------
         function compute() {
