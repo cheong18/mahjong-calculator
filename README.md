@@ -42,7 +42,7 @@
 ### 💸 Revolut 收款 QR
 - 喺人員編輯視窗填「Revtag」(選填，只存喺本機，跟匯出匯入走)。
 - 「建議找數方式」入面，收錢嗰方有 Revtag 就會出「Revolut」掣 (組別優先用組長)，撳落去出收款 QR、金額、「分享連結」同「複製金額」。
-- 連結格式：`revolut.me/<Revtag>?amount=<便士>&currency=GBP&note=...` (非官方格式，Revolut 日後可能改)。付款一律喺 Revolut 入面核對同確認。
+- 連結格式：`revolut.me/<Revtag>?amount=<便士>&currency=GBP&note=麻雀-<當日日期>` (非官方格式，Revolut 日後可能改)。付款一律喺 Revolut 入面核對同確認。
 - QR 由 `vendor/qrcode.min.js` (qrcodejs 1.0.0, MIT) 喺本機產生。
 
 ### 💾 儲存今日積分 + 📈 累積統計

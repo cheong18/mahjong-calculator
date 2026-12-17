@@ -1673,7 +1673,7 @@
         }
         function revolutLink(tag, amount) {
             // Revolut.me 嘅 amount 用便士計：£12.34 = 1234
-            return 'https://revolut.me/' + encodeURIComponent(tag) + '?amount=' + Math.round(amount * 100) + '&currency=GBP&note=' + encodeURIComponent('Mahjong £' + amount.toFixed(2));
+            return 'https://revolut.me/' + encodeURIComponent(tag) + '?amount=' + Math.round(amount * 100) + '&currency=GBP&note=' + encodeURIComponent('麻雀-' + todayStr());
         }
         function openRevolut(i) {
             const t = revolutTxs[i];
