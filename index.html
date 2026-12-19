@@ -63,7 +63,7 @@
         .al-legend { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
         .al-chip { display: inline-flex; align-items: center; gap: 5px; background: #f4f0e2; border: 1px solid #e6e0cb; border-radius: 999px; padding: 3px 10px 3px 8px; font-size: 12px; color: #37382d; }
         .al-chip i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
-        .rev-btn { display: inline-flex; align-items: center; min-height: 36px; padding: 6px 14px; margin-left: 4px; border-radius: 999px; background: #0f4c3a; color: #fff; font-size: 13px; font-weight: 600; vertical-align: middle; }
+        .rev-btn { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; margin-left: 6px; border-radius: 50%; background: #0f4c3a; color: #fff; font-size: 18px; font-weight: 700; line-height: 1; vertical-align: middle; }
         .rev-btn:active { background: #0a3a2c; }
         .ch-stat small { display: block; font-size: 11px; color: #5f5e4e; } .ch-stat b { font-size: 17px; }
         .ch-pos { color: #15803d; } .ch-neg { color: #b3261e; }
@@ -1638,7 +1638,7 @@
                 txList.innerHTML = '<li class="text-slate-500 italic">目前所有人結算平衡，無需轉賬。</li>';
             } else {
                 txList.innerHTML = txs.map((t, i) => `
-                    <li class="leading-relaxed"><span class="font-semibold text-slate-800 whitespace-nowrap">${esc(t.from.name)}</span> 付 <span class="font-semibold text-emerald-600">$${t.amount.toFixed(2)}</span> 給 👉 <span class="font-semibold text-slate-800 whitespace-nowrap">${esc(t.to.name)}</span>${t.to.payee ? ` <button class="rev-btn" onclick="openRevolut(${i})">Revolut</button>` : ''}</li>`).join('');
+                    <li class="leading-relaxed"><span class="font-semibold text-slate-800 whitespace-nowrap">${esc(t.from.name)}</span> 付 <span class="font-semibold text-emerald-600">$${t.amount.toFixed(2)}</span> 給 👉 <span class="font-semibold text-slate-800 whitespace-nowrap">${esc(t.to.name)}</span>${t.to.payee ? ` <button class="rev-btn" onclick="openRevolut(${i})" title="Revolut 過數" aria-label="Revolut 過數">$</button>` : ''}</li>`).join('');
             }
 
             // 供複製報告同測試用 (以名稱為 key)
