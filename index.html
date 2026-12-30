@@ -51,6 +51,10 @@
         /* 底部彈出視窗 */
         #sheet > div, #picker > div, #confirm > div, #cropper > div { background: #fffefa; }
 
+        .viewer .admin-only, .viewer .plus-btn { display: none !important; }
+        .viewer [inert] { pointer-events: none; opacity: .97; }
+        #mode-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; font-size: 13px; padding: 9px 12px; border-radius: 12px; background: #eaf4ee; color: #0f4c3a; border: 1px solid #b9dfc9; }
+        #mode-bar button { padding: 4px 10px; border-radius: 9px; background: #fffefa; border: 1px solid #b9dfc9; font-weight: 600; font-size: 13px; }
         .ghost-btn { width: 100%; padding: 10px 12px; border-radius: 12px; border: 1px solid #b9dfc9; background: #eaf4ee; color: #0f4c3a; font-weight: 600; font-size: 14px; }
         .ghost-btn:active { background: #dcefe3; }
         .sign-btn { flex: none; width: 40px; border-radius: 8px; border: 1px solid #d9d3bb; background: #efebdc; color: #37382d; font-weight: 700; font-size: 16px; }
@@ -78,6 +82,8 @@
             <h1>🀄 麻雀與食飯抽水結算系統</h1>
             <p>支援中途換人、抽水計飯錢同結算</p>
         </div>
+
+        <div id="mode-bar" style="display:none"></div>
 
         <!-- 錯誤警告容器 -->
         <div id="error-container" class="hidden bg-red-50 border-l-4 border-red-500 p-4 rounded-xl shadow-sm">
@@ -221,12 +227,12 @@
             <button id="share-btn" onclick="shareReportPdf()" class="w-full bg-indigo-800 text-white py-3 rounded-xl font-medium hover:bg-indigo-900 transition shadow-sm disabled:opacity-60">
                 📤 一鍵分享完整結算報告 (PDF)
             </button>
-            <button onclick="saveToday()" class="ghost-btn">💾 儲存今日積分</button>
+            <button onclick="saveToday()" class="ghost-btn admin-only">💾 儲存今日積分</button>
             <button onclick="copyReport()" class="w-full text-slate-500 text-sm underline">只複製文字摘要</button>
         </div>
 
         <!-- 資料管理 -->
-        <div class="flex justify-center gap-4 text-xs text-slate-400">
+        <div class="flex justify-center gap-4 text-xs text-slate-400 admin-only">
             <button onclick="clearAll()" class="underline">清空全部</button>
             <button onclick="openData()" class="underline">匯出 / 匯入</button>
         </div>
@@ -423,6 +429,7 @@
             S = emptyState();
         }
         function save() {
+            if (viewer) return;                    // 只讀模式：絕不寫入本機資料
             try { localStorage.setItem(STORAGE_KEY, JSON.stringify(S)); } catch (e) { /* 儲存失敗唔影響使用 */ }
         }
 
@@ -1296,7 +1303,7 @@
             return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate());
         }
         // ---------- 公開累積資料 (data/history.json)：全部人打開網頁都睇到；儲存 / 刪除要 GitHub 密碼 ----------
-        const GH = { owner: 'cheong18', repo: 'mahjong-calculator', branch: 'main', hist: 'data/history.json', avDir: 'data/avatars/' };
+        const GH = { owner: 'cheong18', repo: 'mahjong-calculator', branch: 'main', hist: 'data/history.json', state: 'data/state.json', avDir: 'data/avatars/' };
         const PUB_KEY = 'mahjong-pub-v1', TOKEN_KEY = 'mahjong-gh-token';
         let PUB = { updated: '', history: [], photos: {} };
         let pubState = 'loading';
@@ -1432,6 +1439,7 @@
         let adminOpen = false;
         function toggleAdmin() { adminOpen = !adminOpen; renderStats(); }
         function adminHtml() {
+            if (viewer) return '';
             let h = `<div style="margin-top:14px;border-top:1px dashed #d8d2bb;padding-top:10px;text-align:center"><button class="ghost-btn" style="padding:8px" onclick="toggleAdmin()">🔒 管理（需要密碼）${adminOpen ? ' ▲' : ' ▼'}</button>`;
             if (adminOpen) {
                 h += '<div style="text-align:left;margin-top:10px">';
@@ -1464,6 +1472,127 @@
                 setPub(await ghUpdateHistory(token, d => { Object.assign(d.photos, hs); return d; }, '更新頭像'), true);
             }, `已上載 ${list.length} 張相片。`);
         }
+
+        // ---------- 管理者 / 只讀模式 + 發佈結算資料 (data/state.json) ----------
+        const ADMIN_KEY = 'mahjong-admin';
+        let viewer = false, viewMeta = '';
+        function isAdmin() { try { return localStorage.getItem(ADMIN_KEY) === '1'; } catch (e) { return false; } }
+        function localHasData() {
+            try { const r = localStorage.getItem(STORAGE_KEY); if (!r) return false; const d = JSON.parse(r); return !!(d && Array.isArray(d.people) && d.people.length); }
+            catch (e) { return false; }
+        }
+        function applyMode() {
+            document.body.classList.toggle('viewer', viewer);
+            ['people-container', 'pure-dinners-container', 'paid-dinners-container', 'tables-container', 'dinner-mode'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) { if (viewer) el.setAttribute('inert', ''); else el.removeAttribute('inert'); }
+            });
+            renderModeBar();
+        }
+        function renderModeBar() {
+            const el = document.getElementById('mode-bar');
+            el.style.display = 'flex';
+            if (viewer) {
+                const t = viewMeta && viewMeta.length > 10 ? new Date(viewMeta).toLocaleString('zh-HK', { hour12: false }) : viewMeta;
+                el.innerHTML = `<span>👀 只讀模式${t ? '・雲端更新：' + esc(t) : ''}</span><span><button onclick="loadView()">🔄 重新載入</button> <button onclick="adminLogin()">🔑 管理者</button></span>`;
+            } else {
+                el.innerHTML = `<span>🔓 管理模式</span><span><button onclick="publishCloud()">☁️ 發佈到雲端</button> <button onclick="loadFromCloud()">⬇️ 由雲端載入</button></span>`;
+            }
+        }
+        function stateFromCloud(st) {
+            const s = Object.assign(emptyState(), st || {});
+            s.people = ((st && st.people) || []).map(p => { const q = Object.assign({}, p); q.photo = p.photoHash ? GH.avDir + p.photoHash + '.jpg' : null; delete q.photoHash; return q; });
+            s.history = [];
+            return s;
+        }
+        async function fetchCloudState() {
+            const res = await fetch(GH.state + '?t=' + Date.now(), { cache: 'no-store' });
+            if (res.status === 404) return null;
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            return res.json();
+        }
+        async function loadView() {
+            if (!viewer) return;
+            try {
+                const d = await fetchCloudState();
+                if (!d) { S = emptyState(); viewMeta = '尚未發佈'; }
+                else { S = stateFromCloud(d.state); viewMeta = d.updated || ''; }
+            } catch (e) { viewMeta = '未能載入雲端，請檢查網絡'; }
+            renderAll(); renderModeBar();
+        }
+        function adminLogin() {
+            askToken(async token => {
+                ghBusy(true);
+                try {
+                    const res = await fetch(`https://api.github.com/repos/${GH.owner}/${GH.repo}`, { headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json' }, cache: 'no-store' });
+                    if (!res.ok) throw new Error('auth');
+                    const j = await res.json();
+                    if (j.permissions && j.permissions.push === false) throw new Error('auth');
+                    try { localStorage.setItem(ADMIN_KEY, '1'); } catch (e) { /* ignore */ }
+                    location.reload();
+                } catch (e) {
+                    ghBusy(false);
+                    try { localStorage.removeItem(TOKEN_KEY); } catch (x) { /* ignore */ }
+                    alert('密碼 (GitHub token) 唔啱或者冇權限，進入唔到管理模式。');
+                }
+            });
+        }
+        async function urlToDataUrl(url) {
+            const blob = await (await fetch(url)).blob();
+            return new Promise((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = no; fr.readAsDataURL(blob); });
+        }
+        function loadFromCloud() {
+            openConfirm('由雲端載入？', '會用雲端最新發佈嘅人員、相片、麻雀枱、食飯記錄取代呢部機現有嘅同類資料（累積統計同 Revolut 帳號唔受影響）。', async () => {
+                ghBusy(true);
+                try {
+                    const d = await fetchCloudState();
+                    if (!d) { ghBusy(false); alert('雲端未有發佈過資料。'); return; }
+                    const c = stateFromCloud(d.state);
+                    const oldRev = {}; S.people.forEach(p => { if (p.revtag) oldRev[p.id] = p.revtag; });
+                    for (const p of c.people) {
+                        if (p.photo) { try { p.photo = await urlToDataUrl(p.photo); } catch (e) { p.photo = null; } }
+                        if (oldRev[p.id]) p.revtag = oldRev[p.id];
+                    }
+                    c.history = S.history || [];
+                    S = c; save(); renderAll();
+                    ghBusy(false);
+                } catch (e) { ghBusy(false); alert('載入失敗：' + e.message); }
+            }, '載入', true);
+        }
+        async function publishState(token) {
+            let prev = null;
+            const cur0 = await ghApi('GET', GH.state, token);
+            if (cur0) { try { prev = JSON.parse(unb64utf8(cur0.content)); } catch (e) { prev = null; } }
+            const have = new Set(((prev && prev.state && prev.state.people) || []).map(p => p.photoHash).filter(Boolean));
+            const people = [];
+            for (const p of S.people) {
+                const q = Object.assign({}, p); delete q.revtag;                      // Revolut 帳號唔公開
+                if (p.photo && p.photo.indexOf('data:') === 0) {
+                    const h = hashStr(p.photo);
+                    if (!have.has(h)) await ghPutAvatar(token, h, p.photo);
+                    q.photoHash = h;
+                }
+                delete q.photo;
+                people.push(q);
+            }
+            const snap = { v: 1, updated: new Date().toISOString(), state: { seq: S.seq, people: people, tables: S.tables, pureDinners: S.pureDinners, paidDinners: S.paidDinners, dinnerMode: S.dinnerMode } };
+            for (let a = 0; a < 3; a++) {
+                const c = a === 0 ? cur0 : await ghApi('GET', GH.state, token);
+                try {
+                    await ghApi('PUT', GH.state, token, { message: '發佈結算資料', branch: GH.branch, content: b64utf8(JSON.stringify(snap)), sha: c ? c.sha : undefined });
+                    break;
+                } catch (e) { if ((e.status === 409 || e.status === 422) && a < 2) continue; throw e; }
+            }
+            const hs = {};
+            people.forEach(q => { if (q.photoHash && named(q)) hs[q.name.trim()] = q.photoHash; });
+            if (Object.keys(hs).some(n => PUB.photos[n] !== hs[n])) setPub(await ghUpdateHistory(token, d => { Object.assign(d.photos, hs); return d; }, '更新頭像'), true);
+        }
+        function publishCloud() {
+            if (!S.people.length) { alert('未有人員資料，冇嘢可以發佈。'); return; }
+            openConfirm('發佈到雲端？', `會將 ${S.people.length} 位人員 (連相片)、麻雀枱、食飯記錄上載，所有人打開網頁都睇到 (唔包 Revolut 帳號)。需要輸入密碼。`,
+                () => ghRun(publishState, '已發佈 ✅\n其他人大約 1-2 分鐘後打開網頁就會見到。'), '發佈', true);
+        }
+        document.addEventListener('visibilitychange', () => { if (!document.hidden && viewer) loadView(); });
 
         // ---------- 累積統計 ----------
         function openStats() {
@@ -2137,10 +2266,13 @@ ${c.errors.length ? `<div class="err">${c.errors.map(esc).join('<br>')}</div>` :
         }
 
         window.onload = function () {
+            viewer = !(isAdmin() || localHasData());     // 有密碼登入過、或者呢部機本身已有資料 = 管理模式；否則只讀
             load();
             loadPubCache();
+            applyMode();
             renderAll();
             loadPublic();
+            if (viewer) loadView();
         };
     </script>
 </body>
