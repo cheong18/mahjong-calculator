@@ -1914,11 +1914,11 @@
                 const capId = captainOf(all).id;
                 const label = groupName(gid, gm);
                 const multi = all.length > 1;
-                const av = unitAvatar(all, 'sm');
+                const av = '';
                 const chips = multi ? `<span class="flex flex-col gap-1.5 mt-1.5">${all.map(m => `<span class="flex items-center gap-2 text-xs text-slate-500 whitespace-nowrap">${avatarHtml(m, 'xs')}${m.id === capId ? '👑' : ''}${esc(nameOf(m))}<span class="${locationOf(m) === '未入座' ? 'text-amber-600' : 'text-slate-400'}">· ${esc(locationOf(m))}</span></span>`).join('')}</span>` : '';
                 gHtml += `
                     <div class="flex items-start justify-between gap-2 bg-white/70 rounded-xl px-3 py-2">
-                        <span class="flex items-start gap-2 min-w-0">${av}
+                        <span class="flex items-start gap-2 min-w-0">
                             <span class="min-w-0"><span class="font-semibold text-slate-800">${esc(label)}${multi ? ' 組' : ''}</span>${chips}</span></span>
                         <span class="font-bold shrink-0 ${g.net > 0.01 ? 'text-emerald-600' : g.net < -0.01 ? 'text-rose-600' : 'text-slate-500'}">${g.net > 0 ? '+' : ''}${g.net.toFixed(2)}</span>
                     </div>`;
