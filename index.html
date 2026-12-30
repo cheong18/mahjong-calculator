@@ -729,7 +729,7 @@
             const big = size === 'xl';
             // 2-3 人：組長大頭像 + 右下角疊住其他組員嘅細圓圈頭像；多過 3 人先用數字
             if (members.length <= 3) {
-                const d = big ? 30 : 20;
+                const d = big ? 45 : 31;                 // 原本 30 / 20；面積再加大約一半
                 const others = captainFirst(members).slice(1);
                 const minis = others.map((m, i) => `<span style="display:inline-flex;width:${d + 4}px;height:${d + 4}px;border-radius:50%;border:2px solid #fff;background:#fff;overflow:hidden;box-sizing:border-box;margin-left:${i ? -Math.round(d * 0.3) : 0}px">${miniAv(m, d)}</span>`).join('');
                 return `<span class="relative inline-block shrink-0">${avatarHtml(cap, size)}<span style="position:absolute;right:-8px;bottom:-6px;display:flex">${minis}</span></span>`;
