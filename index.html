@@ -288,6 +288,21 @@
         </div>
     </div>
 
+    <!-- 密碼視窗 -->
+    <div id="tok-modal" style="display:none;position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.5);align-items:center;justify-content:center;padding:16px">
+        <div style="background:#fffefa;border-radius:18px;padding:20px;width:100%;max-width:340px">
+            <h3 style="font-weight:700;font-size:17px;color:#25261e;margin-bottom:6px">🔒 輸入密碼</h3>
+            <p style="font-size:13px;color:#5f5e4e;margin-bottom:10px">儲存 / 刪除累積記錄要輸入 GitHub 密碼 (token)。冇密碼嘅人唔可以改動記錄。</p>
+            <input id="tok-input" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="貼上 GitHub token" style="width:100%;padding:11px;border:1px solid #d8d2bb;border-radius:12px;font-size:16px" onkeydown="if (event.key === 'Enter') tokOk()">
+            <label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-size:13px;color:#5f5e4e"><input id="tok-remember" type="checkbox"> 記住喺呢部手機 (唔使每次輸入)</label>
+            <div style="display:flex;gap:10px;margin-top:14px">
+                <button onclick="tokCancel()" style="flex:1;padding:11px;border-radius:12px;background:#eee7d2;color:#25261e;font-weight:600">取消</button>
+                <button onclick="tokOk()" style="flex:1;padding:11px;border-radius:12px;background:#1f7a54;color:#fff;font-weight:600">確定</button>
+            </div>
+        </div>
+    </div>
+    <div id="gh-busy" style="display:none;position:fixed;inset:0;z-index:95;background:rgba(0,0,0,.45);align-items:center;justify-content:center;color:#fff;font-size:16px;font-weight:600">☁️ 處理緊，請稍等…</div>
+
     <!-- 全部人累積統計：全螢幕 -->
     <div id="stats-full" style="display:none;position:fixed;inset:0;z-index:70;background:#fffefa;flex-direction:column;padding:max(10px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left))">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
@@ -1280,21 +1295,174 @@
             const d = new Date(), z = n => String(n).padStart(2, '0');
             return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate());
         }
+        // ---------- 公開累積資料 (data/history.json)：全部人打開網頁都睇到；儲存 / 刪除要 GitHub 密碼 ----------
+        const GH = { owner: 'cheong18', repo: 'mahjong-calculator', branch: 'main', hist: 'data/history.json', avDir: 'data/avatars/' };
+        const PUB_KEY = 'mahjong-pub-v1', TOKEN_KEY = 'mahjong-gh-token';
+        let PUB = { updated: '', history: [], photos: {} };
+        let pubState = 'loading';
+        function hashStr(s) {
+            let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+            for (let i = 0; i < s.length; i++) { const ch = s.charCodeAt(i); h1 = Math.imul(h1 ^ ch, 2654435761); h2 = Math.imul(h2 ^ ch, 1597334677); }
+            h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+            h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+            return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+        }
+        function normPub(d) { return { updated: (d && d.updated) || '', history: Array.isArray(d && d.history) ? d.history : [], photos: (d && d.photos) || {} }; }
+        function setPub(d, persist) { PUB = normPub(d); if (persist) { try { localStorage.setItem(PUB_KEY, JSON.stringify(PUB)); } catch (e) { /* ignore */ } } }
+        function loadPubCache() { try { const r = localStorage.getItem(PUB_KEY); if (r) PUB = normPub(JSON.parse(r)); } catch (e) { /* ignore */ } }
+        async function loadPublic() {
+            pubState = 'loading';
+            try {
+                const res = await fetch(GH.hist + '?t=' + Date.now(), { cache: 'no-store' });
+                if (res.status === 404) { pubState = 'ok'; }
+                else if (!res.ok) throw new Error('HTTP ' + res.status);
+                else {
+                    const d = normPub(await res.json());
+                    if (d.updated >= PUB.updated) setPub(d, true);          // 雲端比本機舊 (剛儲存、網頁未更新) 就唔覆蓋
+                    pubState = 'ok';
+                }
+            } catch (e) { pubState = 'fail'; }
+            if (!document.getElementById('stats-modal').classList.contains('hidden')) renderStats();
+        }
+        function photoOf(nm) {
+            const lp = S.people.find(p => named(p) && nameOf(p) === nm && p.photo);
+            if (lp) return lp.photo;
+            return PUB.photos[nm] ? GH.avDir + PUB.photos[nm] + '.jpg' : null;
+        }
+
+        // GitHub API (要 token)
+        function b64utf8(s) { return btoa(unescape(encodeURIComponent(s))); }
+        function unb64utf8(b) { return decodeURIComponent(escape(atob(b.replace(/\s/g, '')))); }
+        async function ghApi(method, path, token, body) {
+            const url = `https://api.github.com/repos/${GH.owner}/${GH.repo}/contents/${path}` + (method === 'GET' ? `?ref=${GH.branch}&t=${Date.now()}` : '');
+            const headers = { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json' };
+            if (body) headers['Content-Type'] = 'application/json';
+            const res = await fetch(url, { method: method, headers: headers, cache: 'no-store', body: body ? JSON.stringify(body) : undefined });
+            if (res.status === 401 || res.status === 403) { const e = new Error('auth'); e.auth = true; throw e; }
+            if (res.status === 404 && method === 'GET') return null;
+            if (!res.ok) { const e = new Error('GitHub ' + res.status); e.status = res.status; throw e; }
+            return res.json();
+        }
+        async function ghUpdateHistory(token, mutate, msg) {
+            for (let attempt = 0; attempt < 3; attempt++) {
+                const cur = await ghApi('GET', GH.hist, token);
+                const data = cur ? normPub(JSON.parse(unb64utf8(cur.content))) : normPub(null);
+                const next = mutate(data);
+                next.v = 1; next.updated = new Date().toISOString();
+                try {
+                    await ghApi('PUT', GH.hist, token, { message: msg, branch: GH.branch, content: b64utf8(JSON.stringify(next, null, 1)), sha: cur ? cur.sha : undefined });
+                    return next;
+                } catch (e) { if ((e.status === 409 || e.status === 422) && attempt < 2) continue; throw e; }
+            }
+        }
+        async function ghPutAvatar(token, hash, dataUrl) {
+            try { await ghApi('PUT', GH.avDir + hash + '.jpg', token, { message: '更新頭像', branch: GH.branch, content: dataUrl.split(',')[1] }); }
+            catch (e) { if (e.status === 422) return; throw e; }          // 已經有同一張相
+        }
+
+        // 密碼視窗
+        let tokCb = null;
+        function askToken(cb) {
+            let t = null; try { t = localStorage.getItem(TOKEN_KEY); } catch (e) { /* ignore */ }
+            if (t) { cb(t); return; }
+            tokCb = cb;
+            document.getElementById('tok-input').value = '';
+            document.getElementById('tok-modal').style.display = 'flex';
+            setTimeout(() => document.getElementById('tok-input').focus(), 50);
+        }
+        function tokCancel() { tokCb = null; document.getElementById('tok-modal').style.display = 'none'; }
+        function tokOk() {
+            const v = document.getElementById('tok-input').value.trim();
+            if (!v) return;
+            if (document.getElementById('tok-remember').checked) { try { localStorage.setItem(TOKEN_KEY, v); } catch (e) { /* ignore */ } }
+            const cb = tokCb; tokCancel();
+            if (cb) cb(v);
+        }
+        function forgetToken() { try { localStorage.removeItem(TOKEN_KEY); } catch (e) { /* ignore */ } alert('已忘記呢部機記住嘅密碼。'); }
+        function ghBusy(on) { document.getElementById('gh-busy').style.display = on ? 'flex' : 'none'; }
+        function ghRun(fn, doneMsg) {
+            askToken(async token => {
+                ghBusy(true);
+                try { await fn(token); ghBusy(false); if (!document.getElementById('stats-modal').classList.contains('hidden')) renderStats(); if (doneMsg) alert(doneMsg); }
+                catch (e) {
+                    ghBusy(false);
+                    if (e.auth) { try { localStorage.removeItem(TOKEN_KEY); } catch (x) { /* ignore */ } alert('密碼 (GitHub token) 唔啱或者冇權限，冇改動到任何嘢。'); }
+                    else alert('操作失敗：' + e.message + '。雲端記錄冇改動，請稍後再試。');
+                }
+            });
+        }
+
+        // ---------- 儲存今日積分 (只計打牌贏輸，唔計抽水 / 飯錢) ----------
+        function todayStr() {
+            const d = new Date(), z = n => String(n).padStart(2, '0');
+            return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate());
+        }
         function saveToday() {
             const c = compute();
-            const scores = {};
-            c.results.forEach((r, id) => { const p = P(id); if (p) scores[nameOf(p)] = Math.round(r.net * 100) / 100; });
-            if (!Object.keys(scores).length) { alert('未有結算資料可以儲存。'); return; }
+            const scores = {}, photos = {};
+            c.results.forEach((r, id) => {
+                const p = P(id);
+                if (p && r.isPlaying) { scores[nameOf(p)] = Math.round(r.wl * 100) / 100; if (p.photo) photos[nameOf(p)] = p.photo; }
+            });
+            const cnt = Object.keys(scores).length;
+            if (!cnt) { alert('未有打牌嘅人可以儲存。'); return; }
             const date = todayStr();
-            const exists = (S.history || []).some(h => h.date === date);
-            openConfirm('確定儲存？',
-                `會將今日 (${date}) ${Object.keys(scores).length} 位嘅積分儲存，用嚟做累積統計。` + (exists ? '今日已有記錄，會被取代。' : ''),
-                () => {
-                    S.history = (S.history || []).filter(h => h.date !== date);
-                    S.history.push({ date: date, scores: scores });
-                    S.history.sort((a, b) => a.date < b.date ? -1 : 1);
-                    save();
-                }, '儲存', true);
+            const exists = PUB.history.some(h => h.date === date);
+            openConfirm('確定儲存到雲端？',
+                `會將今日 (${date}) ${cnt} 位打牌嘅贏輸 (唔包抽水同飯錢) 同相片上載到 GitHub，知道網址嘅人都睇到。需要輸入密碼。` + (exists ? '今日已有記錄，會被取代。' : ''),
+                () => ghRun(async token => {
+                    const hs = {};
+                    for (const nm of Object.keys(photos)) {
+                        const h = hashStr(photos[nm]);
+                        if (PUB.photos[nm] !== h) await ghPutAvatar(token, h, photos[nm]);
+                        hs[nm] = h;
+                    }
+                    const next = await ghUpdateHistory(token, d => {
+                        d.history = d.history.filter(h => h.date !== date);
+                        d.history.push({ date: date, scores: scores });
+                        d.history.sort((a, b) => a.date < b.date ? -1 : 1);
+                        Object.assign(d.photos, hs);
+                        return d;
+                    }, `儲存 ${date} 積分`);
+                    setPub(next, true);
+                }, '已儲存到雲端 ✅\n其他人大約 1-2 分鐘後打開網頁就會見到。'), '儲存', true);
+        }
+
+        // 管理 (全部要密碼)
+        let adminOpen = false;
+        function toggleAdmin() { adminOpen = !adminOpen; renderStats(); }
+        function adminHtml() {
+            let h = `<div style="margin-top:14px;border-top:1px dashed #d8d2bb;padding-top:10px;text-align:center"><button class="ghost-btn" style="padding:8px" onclick="toggleAdmin()">🔒 管理（需要密碼）${adminOpen ? ' ▲' : ' ▼'}</button>`;
+            if (adminOpen) {
+                h += '<div style="text-align:left;margin-top:10px">';
+                if (PUB.history.length) {
+                    h += '<p style="font-size:12px;color:#8a8774;margin-bottom:4px">刪除某一日嘅記錄：</p>';
+                    h += PUB.history.slice().reverse().map(x => `<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 4px;border-bottom:1px solid #eee7d2;font-size:14px"><span>${esc(x.date)}（${Object.keys(x.scores).length} 人）</span><button onclick="deleteDate('${esc(x.date)}')" style="color:#b3261e;font-size:13px;padding:2px 8px">🗑 刪除</button></div>`).join('');
+                }
+                h += `<button class="ghost-btn" style="margin-top:10px;padding:8px" onclick="uploadAllPhotos()">☁️ 將呢部機嘅相片上載到雲端</button>
+                      <button class="ghost-btn" style="margin-top:8px;padding:8px;color:#b3261e" onclick="clearAllHistory()">🧨 清除全部累積記錄</button>
+                      <button class="ghost-btn" style="margin-top:8px;padding:8px" onclick="forgetToken()">忘記呢部機記住嘅密碼</button></div>`;
+            }
+            return h + '</div>';
+        }
+        function deleteDate(date) {
+            openConfirm(`刪除 ${date} 嘅記錄？`, '會喺雲端刪除，所有人都睇唔到呢日。需要輸入密碼。', () => ghRun(async token => {
+                setPub(await ghUpdateHistory(token, d => { d.history = d.history.filter(h => h.date !== date); return d; }, `刪除 ${date} 記錄`), true);
+            }, '已刪除。'));
+        }
+        function clearAllHistory() {
+            openConfirm('清除全部累積記錄？', `雲端 ${PUB.history.length} 日記錄會全部清走 (GitHub 仍保留修改歷史，可以由我還原)。需要輸入密碼。`, () => ghRun(async token => {
+                setPub(await ghUpdateHistory(token, d => { d.history = []; return d; }, '清除全部累積記錄'), true);
+            }, '已清除全部記錄。'));
+        }
+        function uploadAllPhotos() {
+            const list = S.people.filter(p => named(p) && p.photo);
+            if (!list.length) { alert('呢部機冇人設定相片。'); return; }
+            ghRun(async token => {
+                const hs = {};
+                for (const p of list) { const h = hashStr(p.photo); if (PUB.photos[nameOf(p)] !== h) await ghPutAvatar(token, h, p.photo); hs[nameOf(p)] = h; }
+                setPub(await ghUpdateHistory(token, d => { Object.assign(d.photos, hs); return d; }, '更新頭像'), true);
+            }, `已上載 ${list.length} 張相片。`);
         }
 
         // ---------- 累積統計 ----------
@@ -1302,6 +1470,7 @@
             const el = document.getElementById('stats-modal');
             el.classList.remove('hidden'); el.classList.add('flex');
             renderStats();
+            loadPublic();
         }
         function closeStats() {
             const el = document.getElementById('stats-modal');
@@ -1309,28 +1478,30 @@
         }
         function statsNames() {
             const set = new Set();
-            (S.history || []).forEach(h => Object.keys(h.scores).forEach(n => set.add(n)));
+            PUB.history.forEach(h => Object.keys(h.scores).forEach(n => set.add(n)));
             return Array.from(set);
         }
         function renderStats(keep) {
             const body = document.getElementById('stats-body');
             const names = statsNames();
             if (!names.length) {
-                body.innerHTML = '<p class="text-sm text-slate-500 text-center py-6">未有已儲存嘅記錄。<br>喺結算報告撳「💾 儲存今日積分」後，就會有累積統計。</p>';
+                body.innerHTML = '<p class="text-sm text-slate-500 text-center py-6">' + (pubState === 'loading' ? '載入緊雲端記錄…' : pubState === 'fail' ? '未能載入雲端記錄，請檢查網絡後再開。' : '未有已儲存嘅記錄。<br>喺結算報告撳「💾 儲存今日積分」後，就會有累積統計。') + '</p>' + adminHtml();
                 return;
             }
             if (statsTab === 'all') {
                 body.innerHTML = statsTabsHtml() + '<div id="all-wrap"></div>';
                 drawAll(document.getElementById('all-wrap'), false);
+                body.insertAdjacentHTML('beforeend', adminHtml());
                 return;
             }
             const cur = names.includes(keep) ? keep : names[0];
             body.innerHTML = statsTabsHtml() + `<select id="stats-who" class="w-full px-3 py-2.5 border rounded-xl text-base" onchange="renderStats(this.value)">${names.map(n => `<option ${n === cur ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
                 <div id="line-stats" class="ch-stats"></div><div id="line-chart"></div>`;
             drawLine(cur);
+            body.insertAdjacentHTML('beforeend', adminHtml());
         }
         function drawLine(name) {
-            const hist = S.history;
+            const hist = PUB.history;
             const daily = hist.map(h => h.scores[name] || 0);
             let acc = 0; const cum = daily.map(v => Math.round((acc += v) * 100) / 100);
             const total = cum[cum.length - 1];
@@ -1384,22 +1555,16 @@
         }
         const LINE_COLORS = ['#1f7a54', '#c0392b', '#2563eb', '#d97706', '#7c3aed', '#0891b2', '#db2777', '#65a30d', '#92400e', '#475569', '#0d9488', '#b45309'];
         function drawAll(host, full) {
-            const hist = S.history || [], n = hist.length;
+            const hist = PUB.history, n = hist.length;
             const has = (h, nm) => Object.prototype.hasOwnProperty.call(h.scores, nm);
-            const seen = new Set();
-            const people = S.people.filter(p => {
-                if (!named(p)) return false;
-                const nm = nameOf(p);
-                if (seen.has(nm) || !hist.some(h => has(h, nm))) return false;
-                seen.add(nm); return true;
-            });
+            const people = statsNames().map(nm => ({ nm: nm, photo: photoOf(nm) }));
             if (!people.length) {
-                host.innerHTML = '<p class="text-sm text-slate-500 text-center py-6">人數設定入面嘅人，未有已儲存嘅記錄。</p>';
+                host.innerHTML = '<p class="text-sm text-slate-500 text-center py-6">未有已儲存嘅記錄。</p>';
                 return;
             }
             // 每個人由自己第一次有記錄嗰日開始劃線；之後冇出現嘅日子當 0 (同個人圖表一樣)
             const series = people.map((p, k) => {
-                const nm = nameOf(p), s0 = hist.findIndex(h => has(h, nm));
+                const nm = p.nm, s0 = hist.findIndex(h => has(h, nm));
                 let acc = 0; const pts = [];
                 for (let i = s0; i < n; i++) { acc = Math.round((acc + (hist[i].scores[nm] || 0)) * 100) / 100; pts.push({ i: i, v: acc }); }
                 return { p: p, nm: nm, color: LINE_COLORS[k % LINE_COLORS.length], pts: pts, total: acc };
@@ -1541,7 +1706,7 @@
             allIds.forEach(id => {
                 const e = pm.get(id);
                 const share = finalShares[id] || 0;
-                results.set(id, { wl: e.wl, share: share, paid: e.paid, net: e.wl - share + e.paid });
+                results.set(id, { wl: e.wl, share: share, paid: e.paid, net: e.wl - share + e.paid, isPlaying: !!e.isPlaying });
             });
 
             return { errors, tableErrors, totalDinner, totalCommission, balanceDiff, results };
@@ -1973,7 +2138,9 @@ ${c.errors.length ? `<div class="err">${c.errors.map(esc).join('<br>')}</div>` :
 
         window.onload = function () {
             load();
+            loadPubCache();
             renderAll();
+            loadPublic();
         };
     </script>
 </body>

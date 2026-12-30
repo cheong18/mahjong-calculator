@@ -1,0 +1,29 @@
+{
+ "v": 1,
+ "updated": "2026-12-30T00:00:00.000Z",
+ "photos": {},
+ "history": [
+  {
+   "date": "2026-12-05",
+   "scores": {
+    "Eddie": 25,
+    "Garry": -31,
+    "Sam": 15,
+    "Janet": -36,
+    "Agnes": -10,
+    "Venus": -17.2,
+    "Michelle": -8.2,
+    "Ada": 16
+   }
+  },
+  {
+   "date": "2026-12-30",
+   "scores": {
+    "Eddie": 3,
+    "Garry": -18,
+    "Sam": 16,
+    "Janet": -37.5
+   }
+  }
+ ]
+}
