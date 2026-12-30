@@ -727,8 +727,22 @@
         function groupAvatarHtml(members, size) {
             const cap = captainOf(members);
             const big = size === 'xl';
+            // 2-3 人：組長大頭像 + 右下角疊住其他組員嘅細圓圈頭像；多過 3 人先用數字
+            if (members.length <= 3) {
+                const d = big ? 30 : 20;
+                const others = captainFirst(members).slice(1);
+                const minis = others.map((m, i) => `<span style="display:inline-flex;width:${d + 4}px;height:${d + 4}px;border-radius:50%;border:2px solid #fff;background:#fff;overflow:hidden;box-sizing:border-box;margin-left:${i ? -Math.round(d * 0.3) : 0}px">${miniAv(m, d)}</span>`).join('');
+                return `<span class="relative inline-block shrink-0">${avatarHtml(cap, size)}<span style="position:absolute;right:-8px;bottom:-6px;display:flex">${minis}</span></span>`;
+            }
             const badge = big ? 'min-w-[26px] h-[26px] text-xs' : 'min-w-[20px] h-[20px] text-[11px]';
             return `<span class="relative inline-block shrink-0">${avatarHtml(cap, size)}<span class="absolute -bottom-1 -right-1 ${badge} px-1 rounded-full bg-indigo-600 text-white font-semibold flex items-center justify-center border-2 border-white">${members.length}</span></span>`;
+        }
+        function miniAv(p, d) {
+            const st = `width:${d}px;height:${d}px;`;
+            if (p.photo) return `<img src="${p.photo}" alt="" style="${st}border-radius:50%;object-fit:cover;display:block">`;
+            const color = AV_COLORS[(parseInt(p.id.slice(1), 10) || 0) % AV_COLORS.length];
+            const initial = named(p) ? Array.from(p.name.trim())[0] : '👤';
+            return `<span class="inline-flex items-center justify-center rounded-full font-semibold ${color}" style="${st}font-size:${Math.round(d * 0.5)}px">${esc(initial)}</span>`;
         }
         function unitAvatar(members, size) {
             return members.length > 1 ? groupAvatarHtml(members, size || 'sm') : avatarHtml(members[0], size || 'sm');
@@ -1281,7 +1295,7 @@
         function renderDailyChart(c) {
             const el = document.getElementById('daily-bars');
             const rows = [];
-            c.results.forEach((r, id) => { const p = P(id); if (p && tablesOf(id).length) rows.push([nameOf(p), Math.round(r.net * 100) / 100]); });
+            c.results.forEach((r, id) => { const p = P(id); if (p && tablesOf(id).length) rows.push([nameOf(p), Math.round(r.wl * 100) / 100]); });   // 只顯示打牌贏輸，唔計抽水 / 飯錢
             rows.sort((a, b) => b[1] - a[1]);
             if (!rows.length) { el.innerHTML = '<p class="text-slate-500 italic text-sm">未有打麻雀嘅人。</p>'; return; }
             const W = 358, rowH = 58, H = rows.length * rowH + 8, cx = W / 2;
