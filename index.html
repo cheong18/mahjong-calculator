@@ -732,7 +732,7 @@
                 const d = big ? 45 : 31;                 // 原本 30 / 20；面積再加大約一半
                 const others = captainFirst(members).slice(1);
                 const minis = others.map((m, i) => `<span style="display:inline-flex;width:${d + 4}px;height:${d + 4}px;border-radius:50%;border:2px solid #fff;background:#fff;overflow:hidden;box-sizing:border-box;margin-left:${i ? -Math.round(d * 0.3) : 0}px">${miniAv(m, d)}</span>`).join('');
-                return `<span class="relative inline-block shrink-0">${avatarHtml(cap, size)}<span style="position:absolute;right:-8px;bottom:-6px;display:flex">${minis}</span></span>`;
+                return `<span class="relative inline-block shrink-0">${avatarHtml(cap, size)}<span style="position:absolute;right:${big ? -26 : -15}px;bottom:-6px;display:flex">${minis}</span></span>`;
             }
             const badge = big ? 'min-w-[26px] h-[26px] text-xs' : 'min-w-[20px] h-[20px] text-[11px]';
             return `<span class="relative inline-block shrink-0">${avatarHtml(cap, size)}<span class="absolute -bottom-1 -right-1 ${badge} px-1 rounded-full bg-indigo-600 text-white font-semibold flex items-center justify-center border-2 border-white">${members.length}</span></span>`;
